@@ -75,9 +75,10 @@ rustup target list --installed
 
 ## 5. Cargo workspace and target configuration
 
-- [`Cargo.toml`](../Cargo.toml) defines the workspace root (`resolver = "2"`, GPL-2.0-only metadata, and shared workspace lints).
+- [`Cargo.toml`](../Cargo.toml) defines the workspace root (`resolver = "3"`, GPL-2.0-only metadata, and shared workspace lints).
 - [`.cargo/config.toml`](../.cargo/config.toml) configures the future bare-metal target (`[target.x86_64-unknown-none]`) with `rust-lld`, `code-model=kernel`, and frame pointers enabled, plus `[target.x86_64-unknown-uefi]` for the UEFI bootloader.
-- `build.target` is intentionally left at the host default so host tools (`xtask`) and host unit tests build normally when running `cargo check --workspace`. Bare-metal crates specify `--target x86_64-unknown-none` or `--target x86_64-unknown-uefi`.
+- `build.target` is intentionally left at the host default so host tools (`evoflix-xtask`) and host unit tests build normally when running `cargo check --workspace`. Bare-metal crates specify `--target x86_64-unknown-none` or `--target x86_64-unknown-uefi`.
+- [`targets/x86_64-evoflix-kernel.json`](../targets/x86_64-evoflix-kernel.json) is the initial freestanding kernel target. Run `cargo check-kernel` from WSL2 to validate its `no_std` placeholder.
 
 ## 6. Verification commands
 
