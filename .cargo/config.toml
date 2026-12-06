@@ -1,0 +1,6 @@
+[build]
+target-dir = "target"
+
+[alias]
+xtask = "run -p evoflix-xtask --"
+check-kernel = "check -Zbuild-std=core,compiler_builtins -Zbuild-std-features=compiler-builtins-mem -p evoflix-kernel --target targets/x86_64-evoflix-kernel.json"
