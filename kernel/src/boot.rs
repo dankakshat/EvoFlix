@@ -13,7 +13,9 @@ use core::fmt::Write as _;
 
 use evoflix_abi::{BootInfo, MEMORY_KIND_USABLE, MemoryMapEntry};
 
-use crate::frame_allocator::FrameAllocator;
+use crate::arch;
+use crate::frame_allocator::{FrameAllocator, PAGE_SIZE};
+use crate::heap::KERNEL_HEAP;
 use crate::serial::{self, SerialWriter};
 
 /// Maximum memory-map entries the kernel copies during early boot.
@@ -166,6 +168,29 @@ pub fn kernel_main(boot_info_phys: u64) -> ! {
         None => serial_line("EVOFLIX_KERNEL_PANIC: no usable frames in memory map"),
     }
 
-    serial_line("EvoFlix kernel: halting (paging and scheduler are next)");
+    // Back the early heap with the next frame from the allocator.
+    match allocator.allocate() {
+        Some(heap_frame) => {
+            #[allow(unsafe_code)]
+            let region = unsafe {
+                core::slice::from_raw_parts_mut(
+                    heap_frame as *mut u8,
+                    usize::try_from(PAGE_SIZE).unwrap_or(0),
+                )
+            };
+            KERNEL_HEAP.init(region);
+            serial_line("EvoFlix kernel: heap initialized (4 KiB bump allocator)");
+        }
+        None => serial_line("EVOFLIX_KERNEL_PANIC: no frame available for the heap"),
+    }
+
+    // Exception self-test: install the IDT, then deliberately take a
+    // breakpoint. The handler must report it and resume execution.
+    arch::init_exceptions();
+    serial_line("EvoFlix kernel: testing exception handling (int3)");
+    arch::trigger_breakpoint();
+    serial_line("EvoFlix kernel: breakpoint survived");
+
+    serial_line("EvoFlix kernel: halting (paging activation and scheduler are next)");
     serial::halt();
 }

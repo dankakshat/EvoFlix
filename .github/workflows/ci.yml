@@ -85,3 +85,5 @@ jobs:
           cargo xtask run --efi target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi --kernel target/x86_64-unknown-none/debug/evoflix-kernel --headless --timeout 15 --allow-timeout
           grep -Fq "EVOFLIX_BOOTLOADER_READY" target/evoflix/serial.log
           grep -Fq "EVOFLIX_KERNEL_ALIVE" target/evoflix/serial.log
+          grep -Fq "EVOFLIX_EXCEPTION:" target/evoflix/serial.log
+          grep -Fq "breakpoint survived" target/evoflix/serial.log
