@@ -220,10 +220,24 @@ unsafe extern "C" {
     static exception_stubs: [u64; EXCEPTION_VECTORS];
 }
 
+/// Disables maskable interrupts (`cli`). Early boot is fully polled
+/// (serial output, memory setup); no IRQ handler is installed yet, and
+/// vectors 32+ are empty gates, so any hardware interrupt arriving
+/// after `lidt` would #GP. Re-enabled only deliberately, later.
+#[allow(unsafe_code)]
+pub fn disable_interrupts() {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: clearing IF is always safe in ring 0.
+    unsafe {
+        core::arch::asm!("cli", options(nomem, nostack));
+    }
+}
+
 /// Installs exception gates for vectors 0..32 and loads the IDT with
 /// the current code selector. Call after serial initialization.
 #[allow(unsafe_code)]
 pub fn init_exceptions() {
+    disable_interrupts();
     let selector = current_cs_selector();
     // SAFETY: single-threaded early boot. `IDT` is only touched here;
     // the CPU reads it after `lidt`, and no other code writes it.
