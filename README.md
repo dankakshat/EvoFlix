@@ -13,10 +13,11 @@ The first release target is a native x86-64 developer system that boots under UE
 
 ## Status
 
-The project is in its bootstrap stage. No kernel implementation has been accepted yet; begin with the ordered work in [the roadmap](docs/ROADMAP.md).
+The project is in its bootstrap stage (Milestone 0). The repository governance docs, pinned nightly Rust toolchain (`rust-toolchain.toml`), Cargo workspace/bare-metal target configuration, WSL2 setup guide, and CI baseline are established; no bootloader or kernel implementation has been accepted yet. Begin with the ordered work in [the roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
+- [Development setup (WSL2 & toolchain)](docs/development.md)
 - [Architecture](docs/RFC/0001-system-architecture.md)
 - [Native ABI policy](docs/ABI.md)
 - [Accepted decisions](docs/DECISIONS.md)
