@@ -76,7 +76,7 @@ rustup target list --installed
 ## 5. Cargo workspace and target configuration
 
 - [`Cargo.toml`](../Cargo.toml) defines the workspace root (`resolver = "3"`, GPL-2.0-only metadata, and shared workspace lints).
-- [`.cargo/config.toml`](../.cargo/config.toml) configures the future bare-metal target (`[target.x86_64-unknown-none]`) with `rust-lld`, `code-model=kernel`, and frame pointers enabled, plus `[target.x86_64-unknown-uefi]` for the UEFI bootloader.
+- [`.cargo/config.toml`](../.cargo/config.toml) configures the bare-metal target (`[target.x86_64-unknown-none]`) with `rust-lld`, frame pointers, a static relocation model, and `kernel/linker.ld` (the kernel is linked at 1 MiB and entered under the UEFI identity map for now), plus `[target.x86_64-unknown-uefi]` for the UEFI bootloader.
 - `build.target` is intentionally left at the host default so host tools (`evoflix-xtask`) and host unit tests build normally when running `cargo check --workspace`. Bare-metal crates specify `--target x86_64-unknown-none` or `--target x86_64-unknown-uefi`.
 - [`targets/x86_64-evoflix-kernel.json`](../targets/x86_64-evoflix-kernel.json) is the initial freestanding kernel target. Run `cargo check-kernel` from WSL2 to validate its `no_std` placeholder.
 
@@ -159,6 +159,28 @@ If `--efi` is omitted, `xtask` looks for `target/x86_64-unknown-uefi/debug/evofl
   ```
 
   Add `--kvm` if nested virtualization is enabled and `/dev/kvm` is accessible inside WSL2.
+
+### Building and booting the EvoFlix UEFI bootloader
+
+Build the UEFI bootloader `.efi` binary for `x86_64-unknown-uefi`:
+
+```bash
+cargo build -p evoflix-bootloader --target x86_64-unknown-uefi
+```
+
+This produces `target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi`. Build the kernel ELF (static, linked at 1 MiB by `kernel/linker.ld`) for `x86_64-unknown-none`:
+
+```bash
+cargo build -p evoflix-kernel --target x86_64-unknown-none
+```
+
+Run both in headless QEMU using the existing OVMF/`xtask` runner. The bootloader loads `evoflix/kernel.elf` from the ESP, builds the versioned `BootInfo`, exits boot services, and jumps to the kernel:
+
+```bash
+cargo xtask run --efi target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi --kernel target/x86_64-unknown-none/debug/evoflix-kernel --headless --timeout 15 --allow-timeout
+```
+
+The serial output (echoed to stdout and saved to `target/evoflix/serial.log`) contains `EVOFLIX_BOOTLOADER_READY` followed by `EVOFLIX_KERNEL_ALIVE`, the kernel's memory-map report, and its first frame allocation.
 
 ## 8. Contribution rules reminder
 

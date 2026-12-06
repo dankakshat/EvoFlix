@@ -24,10 +24,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install system UEFI firmware (OVMF)
+      - name: Install system UEFI firmware (OVMF) and QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ovmf
+          sudo apt-get install -y --no-install-recommends ovmf qemu-system-x86
 
       - name: Install pinned Rust toolchain from rust-toolchain.toml
         run: |
@@ -72,3 +72,16 @@ jobs:
           echo "$dry_cmd" | grep -q "file=fat:rw:target/evoflix/esp"
           echo "$dry_cmd" | grep -q -- "-serial stdio"
           echo "$dry_cmd" | grep -q -- "-display none"
+
+      - name: Build EvoFlix UEFI bootloader and kernel, verify headless QEMU serial boot
+        run: |
+          set -euo pipefail
+          cargo build -p evoflix-bootloader --target x86_64-unknown-uefi
+          test -f target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi
+
+          cargo build -p evoflix-kernel --target x86_64-unknown-none
+          test -f target/x86_64-unknown-none/debug/evoflix-kernel
+
+          cargo xtask run --efi target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi --kernel target/x86_64-unknown-none/debug/evoflix-kernel --headless --timeout 15 --allow-timeout
+          grep -Fq "EVOFLIX_BOOTLOADER_READY" target/evoflix/serial.log
+          grep -Fq "EVOFLIX_KERNEL_ALIVE" target/evoflix/serial.log
