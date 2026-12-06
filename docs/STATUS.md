@@ -59,15 +59,22 @@ Roadmap Milestone 1 (bootable kernel), in order:
   and validates `BootInfo` before trusting it and prints
   `EVOFLIX_KERNEL_ALIVE`. Host tests and both cross-builds pass; the
   headless QEMU boot assertion in CI is the remaining proof.
-- **#8 CPU exceptions / serial crash reports — missing.** No IDT, no
-  exception stubs yet. (Kernel panic reporting over COM1 now exists.)
-- **#9 Physical frames, paging, heap — frame allocator done, paging
-  definitions done, activation pending.** `kernel/src/frame_allocator.rs`
-  is a bitmap allocator seeded from usable `BootInfo` ranges (host
-  tested); `kernel/src/paging.rs` defines entry/table layouts. The
-  kernel entry already allocates and write-stamps its first frame.
-  Still missing: installing page tables / switching CR3, the kernel
-  heap, and the higher-half link address.
+- **#8 CPU exceptions / serial crash reports — implemented here.**
+  `kernel/src/arch.rs` installs a 256-entry IDT with assembly stubs
+  for vectors 0–31 (normalized error-code stack, register save,
+  realigned call into Rust), reports every exception over COM1 with
+  name/error/RIP/CS/RFLAGS, resumes only after #BP, and halts on
+  faults. The boot path self-tests it with a deliberate `int3`.
+  CI greps the serial log for the exception report.
+- **#9 Physical frames, paging, heap — allocator + heap + activation
+  done; higher-half pending.** `kernel/src/frame_allocator.rs` is a
+  bitmap allocator seeded from usable `BootInfo` ranges (host tested);
+  `kernel/src/heap.rs` is a bump heap over allocator frames wired as
+  the Rust global allocator. Paging is activated with a 1 GiB
+  identity huge-page map (`kernel/src/paging.rs`), then the kernel
+  switches to a stack on owned frames. Still missing: the
+  higher-half link address and fine-grained mappings, a free-capable
+  allocator, and unmapping the identity region.
 
 Milestone 2 (execution) — all missing: timer/interrupts, scheduler,
 kernel threads, user processes, address-space isolation, syscall ABI
@@ -132,11 +139,14 @@ Cross-cutting gaps worth noting:
    ESP, `ExitBootServices`, BootInfo copy + `validate()`, kernel prints
    a serial “alive” line and its first frame allocation. Remaining
    proof is the QEMU boot rerun (locally and in CI).
-4. **#9 Memory activation (next):** build page tables from the frame
-   allocator, switch CR3, move the kernel stack onto owned frames,
-   then the kernel heap; allocator stress test in QEMU.
-5. **#8 Exceptions:** minimal IDT/stubs; deliberate exception produces a
-   serial crash report in QEMU.
+4. **#9 Memory activation — implemented in this workspace:** page
+   tables built from the frame allocator, CR3 switched to a 1 GiB
+   identity huge-page map, kernel stack moved onto owned frames, bump
+   heap live. Next within #9: higher-half mappings and a
+   free-capable allocator, with the identity region unmapped last.
+5. **#8 Exceptions — implemented in this workspace:** minimal IDT/stubs
+   with serial crash reports; deliberate `int3` self-test in the boot
+   path, grepped by CI.
 6. Then Milestone 2 in roadmap order — timer/scheduler, syscall RFC,
    user-mode loader/isolation, initramfs + shell — followed by
    Milestone 3 drivers/networking, updating this file as each lands.

@@ -3,6 +3,28 @@
 #![no_main]
 
 use evoflix_kernel::boot::kernel_main;
+use evoflix_kernel::heap::KERNEL_HEAP;
+
+/// Global allocator: delegates to the kernel heap in
+/// `evoflix_kernel::heap`, initialized during early boot.
+struct KernelGlobalAllocator;
+
+#[allow(unsafe_code)]
+unsafe impl core::alloc::GlobalAlloc for KernelGlobalAllocator {
+    unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
+        match KERNEL_HEAP.allocate_bytes(layout.size(), layout.align()) {
+            Some(ptr) => ptr.as_ptr(),
+            None => core::ptr::null_mut(),
+        }
+    }
+
+    unsafe fn dealloc(&self, _ptr: *mut u8, _layout: core::alloc::Layout) {
+        // Bump allocator: deallocation is a no-op (see `heap` module).
+    }
+}
+
+#[global_allocator]
+static HEAP: KernelGlobalAllocator = KernelGlobalAllocator;
 
 /// Kernel entry point, called by the EvoFlix bootloader with the
 /// physical address of the versioned `BootInfo` in the first argument

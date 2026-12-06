@@ -155,6 +155,31 @@ impl<'a> FrameAllocator<'a> {
         None
     }
 
+    /// Allocates `count` physically contiguous frames and returns the
+    /// base address. Used for page tables and stacks, which must not be
+    /// scattered. `None` when no run of that length is free.
+    pub fn allocate_contiguous(&mut self, count: usize) -> Option<u64> {
+        if count == 0 || count > self.frame_count {
+            return None;
+        }
+        let mut run_start: Option<usize> = None;
+        for index in 0..self.frame_count {
+            if self.bit_is_set(index) {
+                run_start = None;
+                continue;
+            }
+            let start = *run_start.get_or_insert(index);
+            if index - start + 1 == count {
+                for frame in start..start + count {
+                    self.set_bit(frame);
+                }
+                self.free_frames -= count;
+                return Some(self.base + start as u64 * PAGE_SIZE);
+            }
+        }
+        None
+    }
+
     /// Returns a frame previously handed out by `allocate`.
     ///
     /// Returns `false` (and changes nothing) for misaligned addresses,
@@ -243,6 +268,26 @@ mod tests {
         let alloc = FrameAllocator::new(&mut bitmap, &[(0x10_0000, 0x10_0000)]);
         assert_eq!(alloc.frame_count(), 64);
         assert_eq!(alloc.free_frame_count(), 64);
+    }
+
+    #[test]
+    fn contiguous_allocation_skips_used_frames() {
+        let mut bitmap = [0u64; 4];
+        let mut alloc = FrameAllocator::new(&mut bitmap, &[(0x10_0000, 0x8000)]);
+        assert_eq!(alloc.allocate(), Some(0x10_0000));
+        // Frames 0x101000..0x104000 are still free and contiguous.
+        assert_eq!(alloc.allocate_contiguous(3), Some(0x10_1000));
+        assert_eq!(alloc.allocate_contiguous(4), Some(0x10_4000));
+        assert_eq!(alloc.allocate_contiguous(1), None);
+        assert_eq!(alloc.allocate_contiguous(0), None);
+    }
+
+    #[test]
+    fn contiguous_allocation_fails_without_a_long_enough_run() {
+        let mut bitmap = [0u64; 4];
+        let mut alloc = FrameAllocator::new(&mut bitmap, &[(0x10_0000, 0x3000)]);
+        assert_eq!(alloc.allocate_contiguous(4), None);
+        assert_eq!(alloc.free_frame_count(), 3);
     }
 
     #[test]
