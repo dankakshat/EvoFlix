@@ -13,7 +13,10 @@ use core::fmt::Write as _;
 
 use evoflix_abi::{BootInfo, MEMORY_KIND_USABLE, MemoryMapEntry};
 
-use crate::frame_allocator::FrameAllocator;
+use crate::arch;
+use crate::frame_allocator::{FrameAllocator, PAGE_SIZE};
+use crate::heap::KERNEL_HEAP;
+use crate::paging::{self, PageTable};
 use crate::serial::{self, SerialWriter};
 
 /// Maximum memory-map entries the kernel copies during early boot.
@@ -166,6 +169,87 @@ pub fn kernel_main(boot_info_phys: u64) -> ! {
         None => serial_line("EVOFLIX_KERNEL_PANIC: no usable frames in memory map"),
     }
 
-    serial_line("EvoFlix kernel: halting (paging and scheduler are next)");
+    // Back the early heap with the next frame from the allocator.
+    match allocator.allocate() {
+        Some(heap_frame) => {
+            #[allow(unsafe_code)]
+            let region = unsafe {
+                core::slice::from_raw_parts_mut(
+                    heap_frame as *mut u8,
+                    usize::try_from(PAGE_SIZE).unwrap_or(0),
+                )
+            };
+            KERNEL_HEAP.init(region);
+            serial_line("EvoFlix kernel: heap initialized (4 KiB bump allocator)");
+        }
+        None => serial_line("EVOFLIX_KERNEL_PANIC: no frame available for the heap"),
+    }
+
+    // Exception self-test: install the IDT, then deliberately take a
+    // breakpoint. The handler must report it and resume execution.
+    arch::init_exceptions();
+    serial_line("EvoFlix kernel: testing exception handling (int3)");
+    arch::trigger_breakpoint();
+    serial_line("EvoFlix kernel: breakpoint survived");
+
+    // Activate paging with a 1 GiB identity huge-page mapping, so the
+    // kernel keeps executing at its link addresses across the CR3
+    // switch. Page-table frames come from the frame allocator and are
+    // therefore never handed out again.
+    serial_line("EvoFlix kernel: activating paging (1 GiB identity map)");
+    let (Some(pml4_frame), Some(pdpt_frame)) = (allocator.allocate(), allocator.allocate()) else {
+        serial_line("EVOFLIX_KERNEL_PANIC: no frames available for page tables");
+        serial::halt();
+    };
+    let pml4 = page_table_at(pml4_frame);
+    let pdpt = page_table_at(pdpt_frame);
+    paging::build_identity_huge_tables(pml4, pdpt);
+    // SAFETY: the identity map covers the first 1 GiB, which includes
+    // this code, the current stack, the tables, and all of guest RAM
+    // in the QEMU configuration.
+    #[allow(unsafe_code)]
+    unsafe {
+        arch::load_cr3(pml4_frame);
+    }
+    serial_line("EvoFlix kernel: paging activated");
+
+    // Move onto a kernel-owned stack (16 contiguous frames) and
+    // continue there; the UEFI stack is BootServicesData and must not
+    // be relied on once paging is ours.
+    let Some(stack_base) = allocator.allocate_contiguous(16) else {
+        serial_line("EVOFLIX_KERNEL_PANIC: no contiguous frames for the kernel stack");
+        serial::halt();
+    };
+    let stack_top = stack_base + 16 * PAGE_SIZE;
+    switch_to_kernel_stack(stack_top);
+}
+
+/// Zeroes the frame at `frame` and lends it out as a page table.
+///
+/// # Safety (at the call site)
+///
+/// `frame` must be a frame owned by this kernel (here: freshly
+/// allocated by the frame allocator) in identity-mapped memory.
+#[allow(unsafe_code)]
+fn page_table_at(frame: u64) -> &'static mut PageTable {
+    // SAFETY: see the function-level contract above.
+    let table = unsafe { &mut *(frame as *mut PageTable) };
+    *table = PageTable::new();
+    table
+}
+
+/// Switches stacks and calls `after_paging_switch`, never returning.
+#[allow(unsafe_code)]
+fn switch_to_kernel_stack(stack_top: u64) -> ! {
+    // SAFETY: `stack_top` is the 16-page-aligned top of 16 frames the
+    // frame allocator just handed out; `after_paging_switch` never
+    // returns (it halts).
+    unsafe { arch::switch_stack_and_call(stack_top, after_paging_switch) }
+}
+
+/// Continuation on the kernel-owned stack after the CR3 switch.
+extern "C" fn after_paging_switch() -> ! {
+    serial_line("EvoFlix kernel: running on kernel stack");
+    serial_line("EvoFlix kernel: halting (higher-half paging and scheduler are next)");
     serial::halt();
 }

@@ -106,6 +106,19 @@ impl Default for PageTable {
     }
 }
 
+/// Builds the first-stage identity mapping used to activate paging:
+/// PML4[0] points at `pdpt`, and PDPT[0] is a present, writable 1 GiB
+/// huge page covering physical addresses `0..1 GiB`, so virtual and
+/// physical addresses agree across all of guest RAM. The kernel keeps
+/// running on its linked (physical) addresses across the CR3 switch.
+/// Later slices replace parts of this with finer-grained and
+/// higher-half mappings.
+pub fn build_identity_huge_tables(pml4: &mut PageTable, pdpt: &mut PageTable) {
+    let pdpt_phys = core::ptr::from_ref(pdpt) as u64;
+    pml4.entries[0] = PageTableEntry::new(pdpt_phys, FLAG_PRESENT | FLAG_WRITABLE);
+    pdpt.entries[0] = PageTableEntry::new(0, FLAG_PRESENT | FLAG_WRITABLE | FLAG_HUGE_PAGE);
+}
+
 /// Splits a virtual address into its four 9-bit level indices
 /// (PML4, PDPT, PD, PT).
 pub const fn split_virtual_address(addr: u64) -> (usize, usize, usize, usize) {
@@ -164,6 +177,22 @@ mod tests {
         // Bits 12..21 (PT index) and 30..39 (PDPT index) both full.
         let addr = (1u64 << 39) - 4096;
         assert_eq!(split_virtual_address(addr), (0, 511, 511, 511));
+    }
+
+    #[test]
+    fn identity_huge_tables_cover_the_first_gib() {
+        let mut pml4 = PageTable::new();
+        let mut pdpt = PageTable::new();
+        build_identity_huge_tables(&mut pml4, &mut pdpt);
+        let pdpt_addr = core::ptr::from_ref(&pdpt) as u64;
+        assert_eq!(pml4.entries[0].addr(), pdpt_addr & PHYS_ADDR_MASK);
+        assert_eq!(pml4.entries[0].flags(), FLAG_PRESENT | FLAG_WRITABLE);
+        assert_eq!(pdpt.entries[0].addr(), 0);
+        assert_eq!(
+            pdpt.entries[0].flags(),
+            FLAG_PRESENT | FLAG_WRITABLE | FLAG_HUGE_PAGE
+        );
+        assert!(!pdpt.entries[1].is_present());
     }
 
     #[test]

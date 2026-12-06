@@ -83,5 +83,12 @@ jobs:
           test -f target/x86_64-unknown-none/debug/evoflix-kernel
 
           cargo xtask run --efi target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi --kernel target/x86_64-unknown-none/debug/evoflix-kernel --headless --timeout 15 --allow-timeout
+          echo "--- serial.log ---"
+          cat target/evoflix/serial.log
+          echo "--- end serial.log ---"
           grep -Fq "EVOFLIX_BOOTLOADER_READY" target/evoflix/serial.log
           grep -Fq "EVOFLIX_KERNEL_ALIVE" target/evoflix/serial.log
+          grep -Fq "EVOFLIX_EXCEPTION:" target/evoflix/serial.log
+          grep -Fq "breakpoint survived" target/evoflix/serial.log
+          grep -Fq "paging activated" target/evoflix/serial.log
+          grep -Fq "running on kernel stack" target/evoflix/serial.log
