@@ -106,8 +106,13 @@ impl Default for Idt {
 }
 
 /// The operand of `lidt`: limit plus base address.
+///
+/// Packed on purpose: the CPU reads the base address immediately
+/// after the 2-byte limit (offset 2), with no alignment padding. A
+/// plain `repr(C)` struct would place the `u64` at offset 8 and load
+/// a garbage IDT base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(C)]
+#[repr(C, packed)]
 pub struct IdtDescriptor {
     /// Size of the table in bytes minus one.
     pub limit: u16,
@@ -248,9 +253,13 @@ pub fn init_exceptions() {
         let handler = unsafe { core::ptr::read_unaligned(exception_stubs.as_ptr().add(vector)) };
         idt.set_handler(vector, handler, selector, INTERRUPT_GATE_OPTIONS);
     }
-    let descriptor = IdtDescriptor::new(idt);
+    // The packed descriptor has alignment 1; keep its storage aligned
+    // anyway so the `lidt` operand load is naturally aligned.
+    #[repr(align(8))]
+    struct AlignedDescriptor(IdtDescriptor);
+    let descriptor = AlignedDescriptor(IdtDescriptor::new(idt));
     // SAFETY: descriptor points at the static IDT initialized above.
-    unsafe { load_idt(&descriptor) };
+    unsafe { load_idt(&descriptor.0) };
 }
 
 /// Common exception entry from the assembly stubs. Returns `true` when
@@ -462,8 +471,15 @@ mod tests {
     fn descriptor_covers_the_whole_table() {
         let idt = Idt::new();
         let descriptor = IdtDescriptor::new(&idt);
-        assert_eq!(descriptor.limit, 4095);
-        assert_eq!(descriptor.base, core::ptr::from_ref(&idt) as u64);
+        // Copy packed fields out first: referencing them directly is
+        // an unaligned-reference error because the struct is packed.
+        let limit = descriptor.limit;
+        let base = descriptor.base;
+        assert_eq!(limit, 4095);
+        assert_eq!(base, core::ptr::from_ref(&idt) as u64);
+        // `lidt` expects the packed 10-byte layout: limit, then base.
+        assert_eq!(core::mem::size_of::<IdtDescriptor>(), 10);
+        assert_eq!(core::mem::offset_of!(IdtDescriptor, base), 2);
         assert_eq!(core::mem::size_of::<Idt>(), 4096);
     }
 
