@@ -18,11 +18,16 @@ env:
 
 jobs:
   checks:
-    name: Toolchain, formatting, and workspace checks
+    name: Toolchain, formatting, workspace, and xtask checks
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Install system UEFI firmware (OVMF)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ovmf
 
       - name: Install pinned Rust toolchain from rust-toolchain.toml
         run: |
@@ -31,53 +36,39 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Validate toolchain configuration and TOML manifests
-        run: |
-          python3 - <<'EOF'
-          import json
-          import os
-          import subprocess
-          import tomllib
-          from pathlib import Path
-
-          for path in ("rust-toolchain.toml", "Cargo.toml", ".cargo/config.toml"):
-              with Path(path).open("rb") as f:
-                  tomllib.load(f)
-              print(f"Validated TOML: {path}")
-
-          installed_targets = set(
-              subprocess.check_output(["rustup", "target", "list", "--installed"], text=True).splitlines()
-          )
-          for target in ("x86_64-unknown-none", "x86_64-unknown-uefi"):
-              assert target in installed_targets, f"Missing Rust target: {target}"
-
-          installed_components = subprocess.check_output(
-              ["rustup", "component", "list", "--installed"], text=True
-          )
-          for component in ("rustfmt", "clippy", "rust-src", "llvm-tools"):
-              assert component in installed_components, f"Missing Rust component: {component}"
-
-          metadata = json.loads(
-              subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"], text=True)
-          )
-          has_members = len(metadata.get("workspace_members", [])) > 0
-          print(f"Workspace has members: {has_members}")
-          with open(
-              Path(os.environ["GITHUB_OUTPUT"]), "a", encoding="utf-8"
-          ) as out:
-              out.write(f"has_members={'true' if has_members else 'false'}\n")
-          EOF
-        id: workspace
-
       - name: Check formatting (cargo fmt --check)
-        if: steps.workspace.outputs.has_members == 'true'
         run: cargo fmt --check
 
       - name: Check workspace compilation (cargo check --workspace)
-        if: steps.workspace.outputs.has_members == 'true'
         run: cargo check --workspace
 
-      - name: Notice when workspace has no crate members yet
-        if: steps.workspace.outputs.has_members != 'true'
+      - name: Run Clippy lints (cargo clippy --workspace)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace unit tests (cargo test --workspace)
+        run: cargo test --workspace
+
+      - name: Verify xtask runner error handling and headless QEMU dry-run
         run: |
-          echo "Workspace has no crate members yet; cargo fmt --check and cargo check --workspace are skipped until the first crate (e.g., xtask) is registered."
+          set -euo pipefail
+          if cargo xtask run --dry-run > /tmp/missing.out 2> /tmp/missing.err; then
+            echo "Expected failure when EFI artifact is missing"
+            exit 1
+          fi
+          cat /tmp/missing.err
+          grep -q "missing expected UEFI bootloader artifact" /tmp/missing.err
+
+          tmp_efi="$(mktemp /tmp/evoflix-dummy-XXXXXX.efi)"
+          trap 'rm -f "$tmp_efi"' EXIT
+          printf 'DUMMY' > "$tmp_efi"
+
+          cargo xtask image --efi "$tmp_efi"
+          test -f target/evoflix/esp/EFI/BOOT/BOOTX64.EFI
+
+          dry_cmd="$(cargo xtask run --headless --dry-run)"
+          echo "Dry-run QEMU command: $dry_cmd"
+          echo "$dry_cmd" | grep -q "qemu-system-x86_64"
+          echo "$dry_cmd" | grep -q "if=pflash,format=raw,readonly=on"
+          echo "$dry_cmd" | grep -q "file=fat:rw:target/evoflix/esp"
+          echo "$dry_cmd" | grep -q -- "-serial stdio"
+          echo "$dry_cmd" | grep -q -- "-display none"

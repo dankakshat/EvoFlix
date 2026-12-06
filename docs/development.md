@@ -81,17 +81,85 @@ rustup target list --installed
 
 ## 6. Verification commands
 
-Run workspace metadata, formatting, and check commands before opening a pull request:
+Run workspace metadata, formatting, lint, and test commands before opening a pull request:
 
 ```bash
-cargo metadata --no-deps --format-version 1
 cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo check --workspace
+cargo test --workspace
 ```
 
-> **Note on the Milestone 0 baseline:** While `members = []` in `Cargo.toml` (before the first host crate or `xtask` is added), Cargo rejects `cargo fmt --check` (`Failed to find targets`) and `cargo check --workspace` (`the workspace has no members`). Once the first crate is registered, both commands run unconditionally in CI and locally.
+## 7. QEMU, UEFI firmware (OVMF), and headless serial runs
 
-## 7. Contribution rules reminder
+EvoFlix uses `cargo xtask` (defined in [`xtask/`](../xtask)) to stage a FAT EFI System Partition (ESP) directory and launch QEMU with OVMF UEFI firmware and serial output on the host terminal.
+
+### Obtaining and configuring OVMF on WSL2
+
+On Ubuntu/Debian under WSL2, install QEMU and the OVMF UEFI firmware package:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y qemu-system-x86 ovmf mtools
+```
+
+Verify the firmware files exist:
+
+```bash
+ls -l /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd
+```
+
+`cargo xtask run` automatically searches standard Linux/WSL2 OVMF locations:
+1. `/usr/share/OVMF/OVMF_CODE_4M.fd` + `/usr/share/OVMF/OVMF_VARS_4M.fd` (Ubuntu 22.04/24.04 default)
+2. `/usr/share/OVMF/OVMF_CODE.fd` + `/usr/share/OVMF/OVMF_VARS.fd`
+3. `/usr/share/edk2/x64/OVMF_CODE.4m.fd` + `/usr/share/edk2/x64/OVMF_VARS.4m.fd`
+4. `/usr/share/edk2-ovmf/x64/OVMF_CODE.fd` + `/usr/share/edk2-ovmf/x64/OVMF_VARS.fd`
+5. `/usr/share/ovmf/OVMF.fd` / `/usr/share/OVMF/OVMF.fd`
+
+If OVMF is installed elsewhere (for example, a custom Windows/WSL2 build), override discovery with CLI flags or environment variables:
+
+```bash
+export EVOFLIX_OVMF_CODE=/path/to/OVMF_CODE.fd
+export EVOFLIX_OVMF_VARS=/path/to/OVMF_VARS.fd
+```
+
+To preserve system firmware files, `xtask` copies `OVMF_VARS` to `target/evoflix/OVMF_VARS.fd` before launching QEMU. Pass `--reset-nvram` to refresh that writable copy from the template.
+
+### Preparing the FAT EFI directory (`cargo xtask image`)
+
+Stage a UEFI bootloader binary into `target/evoflix/esp/EFI/BOOT/BOOTX64.EFI` (and optionally a kernel ELF at `target/evoflix/esp/evoflix/kernel.elf`):
+
+```bash
+cargo xtask image --efi path/to/evoflix-bootloader.efi
+# Optional kernel ELF staging:
+cargo xtask image --efi path/to/evoflix-bootloader.efi --kernel path/to/kernel.elf
+```
+
+If `--efi` is omitted, `xtask` looks for `target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi` (or `release` with `--release`). When no expected EFI artifact exists yet, `xtask` exits with an explicit error.
+
+### Running QEMU with serial output (`cargo xtask run`)
+
+- **Dry-run (print the exact QEMU command without booting):**
+
+  ```bash
+  cargo xtask run --efi path/to/evoflix-bootloader.efi --dry-run
+  ```
+
+- **Interactive terminal run (serial console on host stdio; press `Ctrl-A` then `X` to exit QEMU):**
+
+  ```bash
+  cargo xtask run
+  ```
+
+- **Headless CI-friendly run (no display, `-serial stdio`, `-no-reboot`, timeout, and captured serial log):**
+
+  ```bash
+  cargo xtask run --headless --timeout 30 --log target/evoflix/serial.log
+  ```
+
+  Add `--kvm` if nested virtualization is enabled and `/dev/kvm` is accessible inside WSL2.
+
+## 8. Contribution rules reminder
 
 Before writing code, review [`CONTRIBUTING.md`](../CONTRIBUTING.md), [`docs/RFC/0001-system-architecture.md`](RFC/0001-system-architecture.md), [`docs/ABI.md`](ABI.md), and [`docs/DECISIONS.md`](DECISIONS.md):
 
