@@ -1,0 +1,19 @@
+# Cargo configuration for EvoFlix host tooling and x86-64 bare-metal targets.
+#
+# `build.target` remains unset (host default) so workspace tooling (`xtask`) and
+# host-side tests work directly with `cargo check --workspace` and `cargo test`.
+# Future kernel and UEFI bootloader crates specify `--target x86_64-unknown-none`
+# or `--target x86_64-unknown-uefi` explicitly.
+
+[target.x86_64-unknown-none]
+linker = "rust-lld"
+rustflags = [
+    "-C", "code-model=kernel",
+    "-C", "force-frame-pointers=yes",
+]
+
+[target.x86_64-unknown-uefi]
+linker = "rust-lld"
+
+[alias]
+xtask = "run --package xtask --"

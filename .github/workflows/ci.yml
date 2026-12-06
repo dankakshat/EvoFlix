@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: Toolchain, formatting, and workspace checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup show
+          rustc --version
+          cargo --version
+
+      - name: Validate toolchain configuration and TOML manifests
+        run: |
+          python3 - <<'EOF'
+          import json
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          for path in ("rust-toolchain.toml", "Cargo.toml", ".cargo/config.toml"):
+              with Path(path).open("rb") as f:
+                  tomllib.load(f)
+              print(f"Validated TOML: {path}")
+
+          installed_targets = set(
+              subprocess.check_output(["rustup", "target", "list", "--installed"], text=True).splitlines()
+          )
+          for target in ("x86_64-unknown-none", "x86_64-unknown-uefi"):
+              assert target in installed_targets, f"Missing Rust target: {target}"
+
+          installed_components = subprocess.check_output(
+              ["rustup", "component", "list", "--installed"], text=True
+          )
+          for component in ("rustfmt", "clippy", "rust-src", "llvm-tools"):
+              assert component in installed_components, f"Missing Rust component: {component}"
+
+          metadata = json.loads(
+              subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"], text=True)
+          )
+          has_members = len(metadata.get("workspace_members", [])) > 0
+          print(f"Workspace has members: {has_members}")
+          with open(
+              Path(os.environ["GITHUB_OUTPUT"]), "a", encoding="utf-8"
+          ) as out:
+              out.write(f"has_members={'true' if has_members else 'false'}\n")
+          EOF
+        id: workspace
+
+      - name: Check formatting (cargo fmt --check)
+        if: steps.workspace.outputs.has_members == 'true'
+        run: cargo fmt --check
+
+      - name: Check workspace compilation (cargo check --workspace)
+        if: steps.workspace.outputs.has_members == 'true'
+        run: cargo check --workspace
+
+      - name: Notice when workspace has no crate members yet
+        if: steps.workspace.outputs.has_members != 'true'
+        run: |
+          echo "Workspace has no crate members yet; cargo fmt --check and cargo check --workspace are skipped until the first crate (e.g., xtask) is registered."

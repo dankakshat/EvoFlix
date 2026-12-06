@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = []
+
+[workspace.package]
+edition = "2024"
+license = "GPL-2.0-only"
+publish = false
+repository = "https://github.com/dankakshat/EvoFlix"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
