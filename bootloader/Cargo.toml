@@ -5,8 +5,14 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[[bin]]
+name = "evoflix-bootloader"
+path = "src/main.rs"
+test = false
+
 [lints]
 workspace = true
 
 [dependencies]
 evoflix-abi = { path = "../abi" }
+uefi = "0.41.0"

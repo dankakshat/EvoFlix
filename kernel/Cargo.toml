@@ -8,6 +8,11 @@ repository.workspace = true
 [lib]
 crate-type = ["rlib"]
 
+[[bin]]
+name = "evoflix-kernel"
+path = "src/main.rs"
+test = false
+
 [lints]
 workspace = true
 
