@@ -1,0 +1,8 @@
+/target/
+/.cargo-home/
+*.efi
+*.img
+*.iso
+*.log
+.idea/
+.vscode/
