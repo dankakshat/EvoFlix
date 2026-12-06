@@ -160,6 +160,22 @@ If `--efi` is omitted, `xtask` looks for `target/x86_64-unknown-uefi/debug/evofl
 
   Add `--kvm` if nested virtualization is enabled and `/dev/kvm` is accessible inside WSL2.
 
+### Building and booting the EvoFlix UEFI bootloader
+
+Build the UEFI bootloader `.efi` binary for `x86_64-unknown-uefi`:
+
+```bash
+cargo build -p evoflix-bootloader --target x86_64-unknown-uefi
+```
+
+This produces `target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi`. Run it in headless QEMU using the existing OVMF/`xtask` runner:
+
+```bash
+cargo xtask run --efi target/x86_64-unknown-uefi/debug/evoflix-bootloader.efi --headless --timeout 10 --allow-timeout
+```
+
+The serial output (echoed to stdout and saved to `target/evoflix/serial.log`) contains `EVOFLIX_BOOTLOADER_READY`.
+
 ## 8. Contribution rules reminder
 
 Before writing code, review [`CONTRIBUTING.md`](../CONTRIBUTING.md), [`docs/RFC/0001-system-architecture.md`](RFC/0001-system-architecture.md), [`docs/ABI.md`](ABI.md), and [`docs/DECISIONS.md`](DECISIONS.md):
